@@ -1,0 +1,99 @@
+
+name: Build Jalgaon Live APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Extract game
+        run: |
+          unzip -q jalgaon-live-final-complete.zip -d source
+          test -f source/jalgaon_work/package.json
+
+      - name: Install game dependencies
+        working-directory: source/jalgaon_work
+        run: npm install
+
+      - name: Install Capacitor
+        working-directory: source/jalgaon_work
+        run: |
+          npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+
+      - name: Configure Android app
+        working-directory: source/jalgaon_work
+        run: |
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.jalgaonlive.game",
+            "appName": "Jalgaon Live",
+            "webDir": "dist"
+          }
+          EOF
+
+      - name: Configure relative web assets
+        working-directory: source/jalgaon_work
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("vite.config.ts")
+          s = p.read_text()
+          needle = "return {"
+          if "base: './'," not in s:
+              s = s.replace(needle, needle + "\n    base: './',", 1)
+          p.write_text(s)
+          PY
+
+      - name: Build web game
+        working-directory: source/jalgaon_work
+        run: npm run build
+
+      - name: Add Android platform
+        working-directory: source/jalgaon_work
+        run: npx cap add android
+
+      - name: Sync Android project
+        working-directory: source/jalgaon_work
+        run: npx cap sync android
+
+      - name: Build APK
+        working-directory: source/jalgaon_work/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: jalgaon-live-debug-apk
+          path: source/jalgaon_work/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
