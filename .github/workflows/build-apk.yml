@@ -43,7 +43,7 @@ jobs:
 
       - name: Install game dependencies
         working-directory: source/jalgaon_work
-        run: npm install
+        run: npm install --legacy-peer-deps
 
       - name: Install Capacitor
         working-directory: source/jalgaon_work
